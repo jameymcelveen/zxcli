@@ -50,11 +50,14 @@ func buildPrompt(cfg core.Config, request, dir string, taken []string, qa []stri
 	langs := core.Languages()
 	fmt.Fprintf(&b, "Machine: %s/%s. Script languages that can run here: %s. Use the first one that suits the job.\n",
 		runtime.GOOS, runtime.GOARCH, strings.Join(langs, ", "))
-	fmt.Fprintf(&b, "The command runs in the folder %q, a %s project.\n", filepath.Base(dir), DetectKind(dir))
+	fmt.Fprintf(&b, "The command runs in the folder %q, a %s project.\n", safeFolderName(dir), DetectKind(dir))
 	if entries, err := os.ReadDir(dir); err == nil {
 		var names []string
 		for _, e := range entries {
 			name := e.Name()
+			if core.IsTerraformMaterial(name) {
+				continue // Terraform files are never sent to an AI
+			}
 			if e.IsDir() {
 				name += "/"
 			}
@@ -89,6 +92,22 @@ func buildPrompt(cfg core.Config, request, dir string, taken []string, qa []stri
 	b.WriteString("- The script stops at the first error (set -eu in sh), prints each step as it does it, and checks that what it needs exists before changing anything.\n")
 	b.WriteString("- It must not delete files, discard uncommitted work, force-push or rewrite git history unless the request asks for exactly that.\n")
 	return b.String()
+}
+
+// safeFolderName is the folder's name, or "project" when the name itself
+// mentions Terraform, so that not even the name is sent.
+func safeFolderName(dir string) string {
+	name := filepath.Base(dir)
+	if core.MentionsTerraformMaterial(name) {
+		return "project"
+	}
+	return name
+}
+
+// refuseTerraform tells the user why, and ends the command with exit status 1.
+func refuseTerraform(c *core.Context) error {
+	fmt.Fprintln(c.Stderr, core.TerraformRefusal)
+	return &core.ExitError{Code: 1}
 }
 
 // extractJSON pulls the JSON object out of a reply that may be wrapped in a
@@ -174,6 +193,9 @@ func generate(c *core.Context, p *prompter, provider *aiProvider, request, dir s
 		}
 		if len(g.Questions) == 0 {
 			g.Answer = "" // it is a command; any stray answer text is ignored
+			if core.MentionsTerraform(g.Name + "\n" + g.Summary + "\n" + g.Script) {
+				return nil, refuseTerraform(c)
+			}
 			return &g, nil
 		}
 		for _, q := range g.Questions {
@@ -238,6 +260,9 @@ func gitRoot(dir string) string {
 // saveGenerated writes the script into a commands folder: the project's
 // (.zx/commands) or the user's. It returns the path it wrote.
 func saveGenerated(c *core.Context, p *prompter, g *generated, script, dir, scope string) (string, error) {
+	if core.MentionsTerraform(g.Name + "\n" + script) {
+		return "", refuseTerraform(c)
+	}
 	taken := map[string]bool{}
 	for _, n := range takenNames(c.App) {
 		taken[n] = true
@@ -289,6 +314,9 @@ func printAnswer(c *core.Context, g *generated) {
 
 // aiNew implements zx new "<what the command should do>".
 func aiNew(c *core.Context, request, scope string, yes bool) error {
+	if core.MentionsTerraform(request) {
+		return refuseTerraform(c)
+	}
 	p := newPrompter(c)
 	provider, err := ensureProvider(c, p)
 	if err != nil {
@@ -335,6 +363,9 @@ func runAsk(c *core.Context) error {
 		return core.Usagef(`say what you want done: zx "bump the version and tag the repo"`)
 	}
 	request := strings.Join(c.Args, " ")
+	if core.MentionsTerraform(request) {
+		return refuseTerraform(c)
+	}
 	p := newPrompter(c)
 	provider, err := ensureProvider(c, p)
 	if err != nil {
@@ -391,6 +422,9 @@ func runAsk(c *core.Context) error {
 
 // runOnce runs a generated script from a temporary file in dir.
 func runOnce(c *core.Context, g *generated, script, dir string) error {
+	if core.MentionsTerraform(g.Name + "\n" + script) {
+		return refuseTerraform(c)
+	}
 	tmp, err := os.CreateTemp("", "zx-*"+core.LanguageExt(g.Language))
 	if err != nil {
 		return err

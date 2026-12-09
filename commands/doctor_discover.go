@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"runtime"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/jameymcelveen/zxcli/core"
@@ -39,6 +40,12 @@ func discoverStacks(c *core.Context, p *prompter, dir string, noAI, quiet bool) 
 		}
 	}
 	say("\n")
+	if !noAI {
+		if lock := core.AILockStatus(dir); lock.Locked {
+			say("AI is locked on this machine (set by %s), so the AI step is skipped.\n\n", lock.Source)
+			return found, nil
+		}
+	}
 	if noAI || quiet || !c.App.StdinTTY {
 		return found, nil
 	}
@@ -108,12 +115,19 @@ func gatherContext(dir string) []contextFile {
 	var out []contextFile
 	total := 0
 	for _, name := range names {
+		if core.IsTerraformMaterial(name) {
+			continue
+		}
 		text := readText(dir, filepath.FromSlash(name))
 		if strings.TrimSpace(text) == "" {
 			continue
 		}
 		if name == ".env.example" {
 			text = envNamesOnly(text)
+		}
+		// Lines about Terraform stay on this machine.
+		if text = core.WithholdTerraformLines(text); strings.TrimSpace(text) == "" {
+			continue
 		}
 		if len(text) > contextPerFile {
 			text = text[:contextPerFile] + "\n[...cut]"
@@ -131,11 +145,11 @@ func gatherContext(dir string) []contextFile {
 func discoverPrompt(dir string, found []foundStack, files []contextFile) string {
 	var b strings.Builder
 	b.WriteString("You help set up a developer's machine for a software project, for a tool called zx.\n\n")
-	fmt.Fprintf(&b, "Machine: %s/%s. The project folder is %q.\n", runtime.GOOS, runtime.GOARCH, filepath.Base(dir))
+	fmt.Fprintf(&b, "Machine: %s/%s. The project folder is %q.\n", runtime.GOOS, runtime.GOARCH, safeFolderName(dir))
 	var checked []string
 	for _, f := range found {
 		for _, ck := range f.checks {
-			if ck.Tool != "" {
+			if ck.Tool != "" && !core.MentionsTerraformMaterial(ck.Tool) {
 				checked = append(checked, ck.Tool)
 			}
 		}
@@ -145,6 +159,9 @@ func discoverPrompt(dir string, found []foundStack, files []contextFile) string 
 		var names []string
 		for _, e := range entries {
 			n := e.Name()
+			if core.IsTerraformMaterial(n) {
+				continue
+			}
 			if e.IsDir() {
 				n += "/"
 			}
@@ -160,7 +177,7 @@ func discoverPrompt(dir string, found []foundStack, files []contextFile) string 
 		fmt.Fprintf(&b, "\n=== %s ===\n%s\n", f.name, f.text)
 	}
 	b.WriteString(`
-Suggest the other command-line programs someone must have installed to work on this project, judging from the files above: for example a database client, redis, ffmpeg, protoc, terraform, kubectl, a package manager. Only programs that really are run from a terminal, and only ones the files give evidence for.
+Suggest the other command-line programs someone must have installed to work on this project, judging from the files above: for example a database client, redis, ffmpeg, protoc, kubectl, a package manager. Only programs that really are run from a terminal, and only ones the files give evidence for.
 Reply with ONE JSON object and nothing else: no prose, no code fence.
 {"tools": [{"tool": "psql", "min": "15", "why": "docker-compose.yml runs postgres", "install": {"darwin": "brew install libpq", "linux": "sudo apt-get install -y postgresql-client", "windows": "winget install -e --id PostgreSQL.PostgreSQL.16"}}]}
 - tool: the program name as typed in a terminal
@@ -191,6 +208,10 @@ func parseSuggestions(reply, dir string, skip map[string]bool) ([]core.DoctorChe
 	for _, t := range s.Tools {
 		t.Tool = strings.TrimSpace(t.Tool)
 		if !toolName.MatchString(t.Tool) || skip[t.Tool] || seen[t.Tool] || len(out) >= 8 {
+			continue
+		}
+		// Terraform is doctor-only: an AI may not suggest it or its commands.
+		if core.MentionsTerraformMaterial(t.Tool + "\n" + t.Why + "\n" + t.Install["darwin"] + "\n" + t.Install["linux"] + "\n" + t.Install["windows"]) {
 			continue
 		}
 		seen[t.Tool] = true
@@ -244,6 +265,9 @@ func askAIForMore(c *core.Context, p *prompter, dir string, found []foundStack) 
 		c.Printf("  %s  %d bytes%s\n", padRight(f.name, 26), len(f.text), note)
 	}
 	c.Println("  plus the names of the files in this folder. Secrets are redacted; .env is never read.")
+	if held := terraformNotSent(dir); len(held) > 0 {
+		c.Printf("  not sent: %s  (Terraform files are never sent to an AI)\n", strings.Join(held, ", "))
+	}
 	if answer, _ := p.ask("Send them? [y/N] "); !isYes(answer) {
 		fmt.Fprintln(c.Stderr, "ok, only what zx recognised itself")
 		return nil
@@ -370,4 +394,37 @@ func writeDoctorFile(path string, list []core.DoctorCheck) error {
 		return err
 	}
 	return os.WriteFile(path, buf.Bytes(), 0o644)
+}
+
+// terraformNotSent lists the Terraform files in dir and its immediate
+// subfolders. They are shown to the user as "not sent", and are left out of
+// everything that goes to an AI.
+func terraformNotSent(dir string) []string {
+	var held []string
+	add := func(rel string, e os.DirEntry) {
+		name := e.Name()
+		if rel != "" {
+			name = rel + "/" + name
+		}
+		if core.IsTerraformMaterial(e.Name()) {
+			if e.IsDir() {
+				name += "/"
+			}
+			held = append(held, name)
+		}
+	}
+	entries, _ := os.ReadDir(dir)
+	for _, e := range entries {
+		add("", e)
+		if e.IsDir() && !skipDirs[e.Name()] && !strings.HasPrefix(e.Name(), ".") {
+			subs, _ := os.ReadDir(filepath.Join(dir, e.Name()))
+			for _, s := range subs {
+				add(e.Name(), s)
+			}
+		}
+	}
+	if len(held) > 10 {
+		held = append(held[:10], "and "+strconv.Itoa(len(held)-10)+" more")
+	}
+	return held
 }

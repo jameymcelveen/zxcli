@@ -24,6 +24,9 @@ func commandReply(name, summary, language, script string) string {
 	return string(b)
 }
 
+// aiTestTTY is whether aiFixture's runs count as a person at a terminal.
+var aiTestTTY = true
+
 // aiFixture gives a test its own config folder and project folder, installs
 // the fake AI as the only provider, and returns a function that runs zx with
 // the given stdin.
@@ -32,6 +35,7 @@ func aiFixture(t *testing.T, chosen bool, replies ...string) (ai *fakeAI, home, 
 	if _, err := exec.LookPath("node"); err != nil {
 		t.Skip("these tests run generated JavaScript, which needs Node.js")
 	}
+	isolateAI(t)
 	ai = &fakeAI{replies: replies}
 	home, project = t.TempDir(), t.TempDir()
 	t.Setenv("ZX_CONFIG", filepath.Join(home, "zxcli.json"))
@@ -47,7 +51,7 @@ func aiFixture(t *testing.T, chosen bool, replies ...string) (ai *fakeAI, home, 
 	aiProviders = []aiProvider{{
 		ID: "fake", Label: "Stand-in for tests",
 		Detect: func(core.Config) (bool, string) { return true, "always here" },
-		Ask: func(_ core.Config, prompt string) (string, error) {
+		call: func(_ core.Config, prompt string) (string, error) {
 			ai.prompts = append(ai.prompts, prompt)
 			if len(ai.replies) == 0 {
 				return "", errors.New("the fake AI has nothing left to say")
@@ -66,6 +70,7 @@ func aiFixture(t *testing.T, chosen bool, replies ...string) (ai *fakeAI, home, 
 			t.Fatalf("config warnings: %v", warnings)
 		}
 		a, out, errOut := newApp(t, stdin)
+		a.StdinTTY = aiTestTTY // the answers are scripted, as if a person typed them
 		if err := a.SetConfig(cfg); err != nil {
 			t.Fatal(err)
 		}
@@ -364,7 +369,7 @@ func TestNoAIInstalled(t *testing.T) {
 	_, _, _, run := aiFixture(t, false)
 	aiProviders = []aiProvider{{ID: "none", Label: "Nothing", Detect: func(core.Config) (bool, string) { return false, "not installed" }}}
 	_, _, err := run("1\n", "new", "do a thing please")
-	if err == nil || !strings.Contains(err.Error(), "no AI found on this machine") {
+	if err == nil || !strings.Contains(err.Error(), "No AI is set up. Run zx ai to choose one.") {
 		t.Errorf("got %v", err)
 	}
 }

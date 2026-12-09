@@ -282,14 +282,16 @@
     },
     {
       "name": "ai",
-      "summary": "Choose which AI writes commands for you",
-      "usage": "zx ai [pick | use <name> | test | off] [flags]",
+      "summary": "Choose which AI writes commands for you, or lock AI off on this machine",
+      "usage": "zx ai [pick | use <name> | test | off | lock | unlock] [flags]",
       "group": "zx",
       "examples": [
         "zx ai",
         "zx ai use claude",
         "zx ai use ollama --model llama3.2 --local",
-        "zx ai test"
+        "zx ai test",
+        "zx ai lock",
+        "ZX_AI_LOCK=1 zx ai"
       ]
     },
     {

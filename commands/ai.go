@@ -27,7 +27,42 @@ type aiProvider struct {
 	ID     string
 	Label  string
 	Detect func(cfg core.Config) (ok bool, detail string)
-	Ask    func(cfg core.Config, prompt string) (string, error)
+	// call talks to the model. Nothing outside Ask may use it: Ask runs the
+	// AI lock gate first, so no caller can skip it.
+	call func(cfg core.Config, prompt string) (string, error)
+}
+
+// errTerraformRefused is returned when an AI path would touch Terraform.
+var errTerraformRefused = errors.New(core.TerraformRefusal)
+
+// aiGate is the one check every AI entry point makes before it does anything:
+// is AI locked, and is there an AI to use. See core.AIGate.
+func aiGate(provider string, interactive bool, usable func() bool) error {
+	cwd, _ := workDir()
+	return core.AIGate(core.AIGateInput{Cwd: cwd, Provider: provider, Interactive: interactive, Usable: usable})
+}
+
+// Ask sends a prompt to the AI. It is the only way to reach a provider. It
+// goes through the gate first, and it refuses a prompt that carries Terraform
+// material, as a last check before anything leaves the machine.
+func (p *aiProvider) Ask(cfg core.Config, prompt string) (string, error) {
+	if err := aiGate(p.ID, false, nil); err != nil {
+		return "", err
+	}
+	if core.MentionsTerraformMaterial(prompt) {
+		return "", errTerraformRefused
+	}
+	return p.call(cfg, prompt)
+}
+
+// anyProviderUsable reports whether at least one AI is installed.
+func anyProviderUsable(cfg core.Config) bool {
+	for _, p := range aiProviders {
+		if ok, _ := p.Detect(cfg); ok {
+			return true
+		}
+	}
+	return false
 }
 
 // aiProviders is the list zx looks through. Tests add a stand-in.
@@ -40,7 +75,7 @@ var aiProviders = []aiProvider{
 			}
 			return false, "the claude command is not installed"
 		},
-		Ask: func(cfg core.Config, prompt string) (string, error) {
+		call: func(cfg core.Config, prompt string) (string, error) {
 			// No tools and a neutral folder: zx wants one written answer, not
 			// an agent exploring or changing the project.
 			args := []string{"-p", prompt, "--tools", "", "--no-session-persistence"}
@@ -62,7 +97,7 @@ var aiProviders = []aiProvider{
 			}
 			return true, fmt.Sprintf("%d models, using %s", len(models), cfg.Setting("ai.model", models[0]))
 		},
-		Ask: func(cfg core.Config, prompt string) (string, error) {
+		call: func(cfg core.Config, prompt string) (string, error) {
 			model := cfg.Setting("ai.model", "")
 			if model == "" {
 				models, err := ollamaModels()
@@ -87,7 +122,7 @@ var aiProviders = []aiProvider{
 			}
 			return false, "ANTHROPIC_API_KEY is not set"
 		},
-		Ask: func(cfg core.Config, prompt string) (string, error) {
+		call: func(cfg core.Config, prompt string) (string, error) {
 			var reply struct {
 				Content []struct {
 					Text string `json:"text"`
@@ -118,7 +153,7 @@ var aiProviders = []aiProvider{
 			}
 			return false, `set "ai.command" in your config to any program that reads a prompt on stdin`
 		},
-		Ask: func(cfg core.Config, prompt string) (string, error) {
+		call: func(cfg core.Config, prompt string) (string, error) {
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 			defer cancel()
 			cmd := core.ShellCommandContext(ctx, cfg.Setting("ai.command", ""), "")
@@ -213,6 +248,9 @@ func postJSON(url string, headers map[string]string, body, into any) error {
 // askError wraps a failure from an AI with what to do about it, for the
 // failures people actually run into.
 func askError(providerID string, err error) error {
+	if core.IsAIGateError(err) || errors.Is(err, errTerraformRefused) {
+		return err
+	}
 	hint := aiHint(providerID, err.Error())
 	if hint == "" {
 		hint = "Run 'zx ai test' to check it, or 'zx ai' to choose another AI."
@@ -304,6 +342,22 @@ func runAI(c *core.Context) error {
 		sub = pos[0]
 	}
 	switch sub {
+	case "lock":
+		return aiLock(c)
+	case "unlock":
+		return aiUnlock(c)
+	}
+	// A locked machine can look at the lock and turn AI off, nothing else.
+	cwd, _ := workDir()
+	if lock := core.AILockStatus(cwd); lock.Locked && sub != "off" {
+		if sub == "" {
+			c.Printf("AI: locked (set by %s)\n", lock.Source)
+			c.Println("zx will not choose, test or use an AI here. zx doctor and the other commands still work.")
+			return nil
+		}
+		return &core.AILockedError{Source: lock.Source}
+	}
+	switch sub {
 	case "":
 		printAIStatus(c)
 		if c.App.Config.Setting("ai.provider", "") == "" && c.App.StdinTTY {
@@ -334,10 +388,13 @@ func runAI(c *core.Context) error {
 		if err != nil {
 			return askError(provider.ID, err)
 		}
-		c.Printf("%s answered: %s\n", provider.ID, firstLine(reply))
+		if strings.TrimSpace(reply) == "" {
+			return fmt.Errorf("%s did not answer: the reply was empty. Run 'zx ai' to check it or choose another AI", provider.ID)
+		}
+		c.Printf("OK: %s answered: %s\n", provider.ID, firstLine(reply))
 		return nil
 	}
-	return core.Usagef("unknown subcommand %q: use pick, use, test or off", sub)
+	return core.Usagef("unknown subcommand %q: use pick, use, test, off, lock or unlock", sub)
 }
 
 func printAIStatus(c *core.Context) {
@@ -367,6 +424,8 @@ func printAIStatus(c *core.Context) {
 	}
 	c.Println("\nzx sends the AI your request, the names of the files in the current folder,")
 	c.Println("and your command names. It never sends file contents, and it stores no keys.")
+	c.Println("Terraform files, variables, state and plans are never sent, and AI may not write")
+	c.Println("or run Terraform commands. To switch AI off for this machine: zx ai lock")
 }
 
 // saveAIChoice records the provider (and model) in a settings file zx owns.
@@ -439,6 +498,11 @@ func pickProvider(c *core.Context, p *prompter, local bool) (*aiProvider, error)
 // they have not yet.
 func ensureProvider(c *core.Context, p *prompter) (*aiProvider, error) {
 	id := c.App.Config.Setting("ai.provider", "")
+	cfg := c.App.Config
+	// The gate first: locked, or no AI set up and nobody to ask, ends here.
+	if err := aiGate(id, c.App.StdinTTY, func() bool { return anyProviderUsable(cfg) }); err != nil {
+		return nil, err
+	}
 	if id == "" {
 		return pickProvider(c, p, false)
 	}
@@ -454,3 +518,34 @@ func ensureProvider(c *core.Context, p *prompter) (*aiProvider, error) {
 
 // workDir is the current folder. Tests replace it.
 var workDir = os.Getwd
+
+// aiLock locks AI for this user. It writes zx's own settings file beside the
+// user config, never your hand-written config, and never the system file.
+func aiLock(c *core.Context) error {
+	path := core.UserSettingsPath()
+	if err := core.SaveSetting(path, "ai.lock", "true"); err != nil {
+		return err
+	}
+	c.Printf("AI is locked for you  %s\n", c.App.Dim(path))
+	c.Println("Every AI feature now refuses to run. zx doctor and the other commands still work.")
+	c.Println("Undo it with: zx ai unlock")
+	return nil
+}
+
+// aiUnlock removes the lock zx ai lock wrote. It cannot override a lock set
+// higher up, and says so.
+func aiUnlock(c *core.Context) error {
+	if err := core.SaveSetting(core.UserSettingsPath(), "ai.lock", ""); err != nil {
+		return err
+	}
+	cwd, _ := workDir()
+	lock := core.AILockStatus(cwd)
+	if !lock.Locked {
+		c.Println("AI is unlocked for you. Run zx ai to choose one.")
+		return nil
+	}
+	fmt.Fprintf(c.Stderr, "Your own lock is removed, but AI is still locked (set by %s).\n", lock.Source)
+	fmt.Fprintln(c.Stderr, "zx cannot override the ZX_AI_LOCK variable, the system config or a config file's \"ai\": { \"lock\": true }.")
+	fmt.Fprintln(c.Stderr, "A person with the right access has to change that setting; a lower level can never unlock a higher one.")
+	return &core.ExitError{Code: 1}
+}

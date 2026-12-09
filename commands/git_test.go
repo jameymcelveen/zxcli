@@ -102,6 +102,7 @@ func newGitFixture(t *testing.T, replies ...string) *gitFixture {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git is not installed")
 	}
+	isolateAI(t)
 	root := t.TempDir()
 	for k, v := range map[string]string{
 		"GIT_AUTHOR_NAME": "Test", "GIT_AUTHOR_EMAIL": "test@example.com",
@@ -124,7 +125,7 @@ func newGitFixture(t *testing.T, replies ...string) *gitFixture {
 	aiProviders = []aiProvider{{
 		ID: "fake", Label: "Stand-in",
 		Detect: func(core.Config) (bool, string) { return true, "here" },
-		Ask: func(_ core.Config, prompt string) (string, error) {
+		call: func(_ core.Config, prompt string) (string, error) {
 			f.ai.prompts = append(f.ai.prompts, prompt)
 			if len(f.ai.replies) == 0 {
 				return "", errors.New("nothing left to say")

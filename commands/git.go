@@ -524,7 +524,9 @@ func cleanCommitReply(reply string) (subject, body string, err error) {
 }
 
 func (g *gitRepo) aiMessage(provider *aiProvider, files []change) (string, string, error) {
-	diff, _ := g.out("diff", "--cached", "--no-renames", "--no-color", "-U2")
+	// Terraform files are left out of what is sent to an AI.
+	spec := append([]string{"--", "."}, core.TerraformGitExcludes...)
+	diff, _ := g.out(append([]string{"diff", "--cached", "--no-renames", "--no-color", "-U2"}, spec...)...)
 	if len(diff) > 12000 {
 		cut := strings.LastIndex(diff[:12000], "\n")
 		if cut < 0 {
@@ -532,7 +534,7 @@ func (g *gitRepo) aiMessage(provider *aiProvider, files []change) (string, strin
 		}
 		diff = diff[:cut] + "\n[diff cut short]"
 	}
-	stat, _ := g.out("diff", "--cached", "--no-renames", "--stat")
+	stat, _ := g.out(append([]string{"diff", "--cached", "--no-renames", "--stat"}, spec...)...)
 	recent, _ := g.out("log", "-n", "8", "--format=%s")
 	var sb strings.Builder
 	sb.WriteString("Write a git commit message for the staged changes below.\n")
@@ -586,11 +588,18 @@ func (g *gitRepo) chooseMessage(p *prompter, files []change, o saveOpts) (subjec
 	default:
 		provider, perr = ensureProvider(g.c, p)
 	}
+	// Asked for AI outright and not allowed: stop, do not quietly commit.
+	if perr != nil && (o.ai || mode == "ai") && core.IsAIGateError(perr) {
+		return "", "", "", perr
+	}
 	if perr == nil {
 		fmt.Fprintln(g.c.Stderr, g.c.App.Dim("asking "+provider.ID+" for a message..."))
 		s, b, aerr := g.aiMessage(provider, files)
 		if aerr == nil {
 			return s, b, "AI: " + provider.ID, nil
+		}
+		if (o.ai || mode == "ai") && core.IsAIGateError(aerr) {
+			return "", "", "", aerr
 		}
 		perr = aerr
 	}
