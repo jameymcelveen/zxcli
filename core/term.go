@@ -7,7 +7,16 @@ func IsTerminal(f *os.File) bool { return isTerminal(f) }
 
 func isTerminal(f *os.File) bool {
 	st, err := f.Stat()
-	return err == nil && st.Mode()&os.ModeCharDevice != 0
+	if err != nil || st.Mode()&os.ModeCharDevice == 0 {
+		return false
+	}
+	// The null device is a character device too, but nobody is typing there.
+	// Cron jobs and CI often run with stdin set to it, and must never be asked
+	// a question.
+	if null, err := os.Stat(os.DevNull); err == nil && os.SameFile(st, null) {
+		return false
+	}
+	return true
 }
 
 // colorEnabled follows the NO_COLOR convention and only colors real terminals.
