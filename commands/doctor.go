@@ -226,6 +226,15 @@ func evalCheck(d core.DoctorCheck, approved bool) Check {
 	} else if d.Project {
 		ck.Source = "project"
 	}
+	if d.Test != nil {
+		ok, detail := d.Test()
+		ck.OK, ck.Detail = ok, detail
+		ck.Status = "ok"
+		if !ok {
+			ck.Status, ck.Fix = "missing", d.Install.For(runtime.GOOS)
+		}
+		return ck
+	}
 	if d.File != "" {
 		if _, err := os.Stat(filepath.Join(d.Dir, d.File)); err == nil {
 			ck.Status, ck.OK, ck.Detail = "ok", true, "present"
@@ -280,6 +289,26 @@ func evalCheck(d core.DoctorCheck, approved bool) Check {
 			ck.Detail = version + " (needs " + d.Min + "+)"
 			ck.Fix = firstNonEmpty(d.Upgrade.For(runtime.GOOS), d.Install.For(runtime.GOOS), builtinUpgrade)
 		}
+	}
+	if d.Constraint != "" && version != "" {
+		switch evalTFConstraint(version, []string{d.Constraint}) {
+		case tfUnknown:
+			if ck.OK {
+				ck.Detail = version + " (wants " + d.Constraint + ")"
+			}
+		case tfLow, tfHigh:
+			ck.Status, ck.OK = "too old", false
+			if evalTFConstraint(version, []string{d.Constraint}) == tfHigh {
+				ck.Status = "too new"
+			}
+			ck.Detail = version + " (needs " + d.Constraint + ")"
+			if ck.Status == "too old" {
+				ck.Fix = firstNonEmpty(d.Upgrade.For(runtime.GOOS), d.Install.For(runtime.GOOS), builtinUpgrade)
+			}
+		}
+	}
+	if d.Note != "" && ck.OK {
+		ck.Detail += " (" + d.Note + ")"
 	}
 	return ck
 }
@@ -370,6 +399,7 @@ func BuiltinFix(tool, goos string) (install, upgrade string) {
 			"dotnet": "--cask dotnet-sdk", "docker": "--cask docker",
 			"php": "php", "composer": "composer", "cargo": "rust", "rustc": "rust", "java": "--cask temurin",
 			"mvn": "maven", "gradle": "gradle", "ruby": "ruby", "pnpm": "pnpm", "yarn": "yarn",
+			"terraform": "hashicorp/tap/terraform", "tofu": "opentofu",
 		}[tool]
 		if pkg != "" && has("brew") {
 			return "brew install " + pkg, "brew upgrade " + pkg
@@ -380,6 +410,7 @@ func BuiltinFix(tool, goos string) (install, upgrade string) {
 			"dotnet": "Microsoft.DotNet.SDK.10", "docker": "Docker.DockerDesktop",
 			"php": "PHP.PHP.8.4", "cargo": "Rustlang.Rustup", "rustc": "Rustlang.Rustup",
 			"java": "EclipseAdoptium.Temurin.21.JDK", "pnpm": "pnpm.pnpm", "yarn": "Yarn.Yarn",
+			"terraform": "Hashicorp.Terraform", "tofu": "OpenTofu.Tofu",
 		}[tool]
 		if id != "" && has("winget") {
 			return "winget install -e --id " + id, "winget upgrade -e --id " + id

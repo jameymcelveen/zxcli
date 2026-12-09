@@ -367,6 +367,11 @@ type DoctorCheck struct {
 	Dir     string `json:"-"` // working directory for Run, and the base for File
 	Project bool   `json:"-"` // true when it came from a project's .zx.json
 	Stack   string `json:"-"` // set when it came from a stack preset such as "laravel"
+
+	// Set by stacks only, never read from config files.
+	Constraint string                `json:"-"` // version constraint text the tool must satisfy, such as ">= 1.6, < 2.0"
+	Note       string                `json:"-"` // shown beside an ok tool, for example why OpenTofu was picked
+	Test       func() (bool, string) `json:"-"` // a built-in test that returns ok and a short detail
 }
 
 // UnmarshalJSON accepts "git" as shorthand for {"tool": "git"}.

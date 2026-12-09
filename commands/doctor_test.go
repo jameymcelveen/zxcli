@@ -47,7 +47,7 @@ func TestBuiltinFixUsesThePackageManagerThatExists(t *testing.T) {
 		{"make", "darwin", "xcode-select --install", ""},
 		{"gh", "windows", "winget install -e --id GitHub.cli", "winget upgrade -e --id GitHub.cli"},
 		{"git", "linux", "sudo apt-get install -y git", "sudo apt-get install -y git"},
-		{"terraform", "darwin", "", ""},
+		{"kubectl", "darwin", "", ""},
 		{"git", "plan9", "", ""},
 	}
 	for _, tc := range cases {

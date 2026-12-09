@@ -43,6 +43,7 @@ var stacks = []stackDef{
 	{Name: "java", Summary: "a JDK, plus Maven or Gradle when there is no wrapper", Aliases: []string{"maven", "gradle", "kotlin", "spring"}, Detect: detectJava, Checks: javaChecks},
 	{Name: "ruby", Summary: "Ruby and Bundler", Detect: func(d string) string { return ifFile(d, "Gemfile") }, Checks: rubyChecks},
 	{Name: "rails", Summary: "Ruby and Bundler for a Rails app", Aliases: []string{"ror"}, Detect: detectRails, Checks: rubyChecks},
+	{Name: "terraform", Summary: "Terraform or OpenTofu, .terraform initialised, lock file, cloud credentials (checks only: never plans or applies)", Aliases: []string{"tf", "tofu", "opentofu"}, Detect: detectTerraform, Checks: terraformChecks},
 	{Name: "docker", Summary: "Docker, when there is a Dockerfile or compose file", Aliases: []string{"compose"}, Detect: detectDocker, Checks: func(string, string) []core.DoctorCheck { return []core.DoctorCheck{{Tool: "docker"}} }},
 	{Name: "make", Summary: "make, when there is a Makefile", Detect: func(d string) string { return ifFile(d, "Makefile") }, Checks: func(string, string) []core.DoctorCheck { return []core.DoctorCheck{{Tool: "make"}} }},
 }
