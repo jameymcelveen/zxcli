@@ -112,6 +112,17 @@
       ]
     },
     {
+      "name": "tfplan",
+      "summary": "Summarise a Terraform plan from its JSON: what is created, changed and destroyed",
+      "usage": "zx tfplan [planfile.json] [flags]",
+      "group": "Inspect",
+      "examples": [
+        "terraform show -json plan.out | zx tfplan",
+        "zx tfplan plan.json --strict",
+        "zx tfplan plan.json --json"
+      ]
+    },
+    {
       "name": "jwt",
       "summary": "Decode a JWT and show when it expires",
       "usage": "zx jwt <token>",

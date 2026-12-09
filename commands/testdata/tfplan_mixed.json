@@ -1,0 +1,130 @@
+{
+  "format_version": "1.2",
+  "terraform_version": "1.7.5",
+  "planned_values": {
+    "root_module": {}
+  },
+  "resource_changes": [
+    {
+      "address": "aws_s3_bucket.logs",
+      "mode": "managed",
+      "type": "aws_s3_bucket",
+      "name": "logs",
+      "change": {
+        "actions": [
+          "no-op"
+        ],
+        "before": null,
+        "after": {
+          "password": "hunter2-do-not-print"
+        }
+      }
+    },
+    {
+      "address": "aws_instance.web",
+      "mode": "managed",
+      "type": "aws_instance",
+      "name": "web",
+      "change": {
+        "actions": [
+          "delete",
+          "create"
+        ],
+        "before": null,
+        "after": {
+          "password": "hunter2-do-not-print"
+        }
+      }
+    },
+    {
+      "address": "module.db.aws_db_instance.old",
+      "mode": "managed",
+      "type": "aws_db_instance",
+      "name": "old",
+      "change": {
+        "actions": [
+          "delete"
+        ],
+        "before": null,
+        "after": {
+          "password": "hunter2-do-not-print"
+        }
+      }
+    },
+    {
+      "address": "aws_instance.api",
+      "mode": "managed",
+      "type": "aws_instance",
+      "name": "api",
+      "change": {
+        "actions": [
+          "create"
+        ],
+        "before": null,
+        "after": {
+          "password": "hunter2-do-not-print"
+        }
+      }
+    },
+    {
+      "address": "aws_instance.worker[0]",
+      "mode": "managed",
+      "type": "aws_instance",
+      "name": "worker[0]",
+      "change": {
+        "actions": [
+          "create"
+        ],
+        "before": null,
+        "after": {
+          "password": "hunter2-do-not-print"
+        }
+      }
+    },
+    {
+      "address": "aws_security_group.web",
+      "mode": "managed",
+      "type": "aws_security_group",
+      "name": "web",
+      "change": {
+        "actions": [
+          "update"
+        ],
+        "before": null,
+        "after": {
+          "password": "hunter2-do-not-print"
+        }
+      }
+    },
+    {
+      "address": "data.aws_ami.latest",
+      "mode": "managed",
+      "type": "aws_ami",
+      "name": "latest",
+      "change": {
+        "actions": [
+          "read"
+        ],
+        "before": null,
+        "after": {
+          "password": "hunter2-do-not-print"
+        }
+      }
+    },
+    {
+      "address": "aws_s3_bucket.old",
+      "mode": "managed",
+      "type": "aws_s3_bucket",
+      "name": "old",
+      "change": {
+        "actions": [
+          "no-op"
+        ],
+        "before": null,
+        "after": {
+          "password": "hunter2-do-not-print"
+        }
+      }
+    }
+  ]
+}
