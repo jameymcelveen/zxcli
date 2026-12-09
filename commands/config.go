@@ -36,6 +36,10 @@ const StarterConfig = `// zx user config. Comments and trailing commas are fine 
   // Built-in commands you want hidden, for example ["lorem"].
   "disabled": [],
 
+  // Switch every AI feature off for you. A system file or ZX_AI_LOCK=1 can
+  // lock it too, and nothing here can unlock those. See "zx ai".
+  // "ai": { "lock": true },
+
   // Options for individual commands.
   "settings": {
     // "repos.dir": "~/dev",                  // where "zx repos" looks

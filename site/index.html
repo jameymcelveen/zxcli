@@ -192,7 +192,7 @@ everything checks out</pre>
       <figure><img src="demos/fix.gif" alt="Terminal recording of zx doctor --fix running cp .env.example .env after a yes" loading="lazy"><figcaption><code>zx doctor --fix</code> shows the commands, asks once, then runs them and checks again.</figcaption></figure>
     </div>
     <div class="chips" aria-label="Stacks zx doctor knows">
-      <span>.NET</span><span>React</span><span>Next.js</span><span>Vue</span><span>Angular</span><span>Node</span><span>Laravel</span><span>PHP</span><span>Python</span><span>Go</span><span>Rust</span><span>Java</span><span>Ruby</span><span>Rails</span><span>Docker</span><span>make</span>
+      <span>.NET</span><span>React</span><span>Next.js</span><span>Vue</span><span>Angular</span><span>Node</span><span>Laravel</span><span>PHP</span><span>Python</span><span>Go</span><span>Rust</span><span>Java</span><span>Ruby</span><span>Rails</span><span>Terraform</span><span>Docker</span><span>make</span>
     </div>
     <div class="cols" style="margin-top:22px">
       <div class="note"><h3>Knows your stack</h3><p>Name it, <code>zx doctor laravel</code>, or let zx look at the folder with <code>zx doctor --discover</code>. It reads the versions your project asks for.</p></div>
@@ -240,9 +240,9 @@ saved .zx/commands/bump.sh
 Run it now? [y/N]</pre>
     </div>
     <div class="cols" style="margin-top:22px">
-      <div class="note"><h3>You choose the model</h3><p><code>zx ai</code> shows what is installed and remembers your pick for the machine or the project. Nothing is sent to a service you did not pick.</p></div>
+      <div class="note"><h3>You choose the model</h3><p><code>zx ai</code> shows what is installed and remembers your pick for the machine or the project. Nothing is sent to a service you did not pick. On a server, <code>ZX_AI_LOCK=1</code> or a system config file locks every AI feature off.</p></div>
       <div class="note"><h3>Always shown first</h3><p><code>zx new</code> saves and never runs. A sentence runs only after you say yes, every time.</p></div>
-      <div class="note"><h3>Small data footprint</h3><p>Only your request, the file <em>names</em> in the folder and your command names are sent. File contents are not, and zx stores no keys.</p></div>
+      <div class="note"><h3>Small data footprint</h3><p>Only your request, the file <em>names</em> in the folder and your command names are sent. File contents are not, and zx stores no keys. Terraform files and commands are never sent to an AI.</p></div>
     </div>
   </section>
 

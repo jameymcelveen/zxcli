@@ -44,7 +44,7 @@ missing  redis-server  not installed  (docker-compose.yml runs redis)
 $ zx doctor --fix        # shows every command, asks once, installs, checks again
 ```
 
-`zx doctor` knows 16 stacks: .NET, React, Next.js, Vue, Angular, Node, Laravel, PHP, Python, Go, Rust, Java, Ruby, Rails, Docker and make. Name a stack (`zx doctor laravel`) or let zx look at the folder (`zx doctor --discover`).
+`zx doctor` knows 17 stacks: .NET, React, Next.js, Vue, Angular, Node, Laravel, PHP, Python, Go, Rust, Java, Ruby, Rails, Terraform, Docker and make. Name a stack (`zx doctor laravel`) or let zx look at the folder (`zx doctor --discover`).
 
 zx is also a pluggable command-line toolbox for everyday developer chores. One small binary, no runtime, no dependencies.
 
@@ -103,18 +103,19 @@ The installers are not code-signed. macOS asks you to confirm the `.pkg` (right-
 | `zx slug` | `"Hello, World!"` becomes `hello-world` |
 | `zx json` | Pretty-print, minify (`-m`) or validate JSON |
 | `zx jwt` | Decode a JWT and show when it expires |
+| `zx tfplan` | Summarise a Terraform plan from its JSON: counts, then what is destroyed, created and updated. Never runs terraform. See [Terraform](#terraform) |
 | `zx hash` | SHA-256 (or `-a md5`, `sha1`, `sha512`) of files, text or stdin |
 | `zx git` | Everyday git in one word: `save`, `ship`, `sync`, `tag`, `merge`, `undo`. See [zx git](#zx-git) |
 | `zx repos` | Which git repos under `~/dev` have uncommitted, unpushed or unfetched work |
 | `zx init` | Starter files for a project: `.editorconfig`, `.gitignore`, MIT license, Makefile, CI workflow, `.zx.json` |
-| `zx doctor` | Is this machine ready for the project? Knows 16 stacks, `--discover` looks at a folder, `--fix` installs what is missing |
+| `zx doctor` | Is this machine ready for the project? Knows 17 stacks (Terraform too, checks only), `--discover` looks at a folder, `--fix` installs what is missing |
 | `zx port` | What is listening on a port, and `-k` to stop it |
 | `zx ip` | Local IP addresses |
 | `zx serve` | Serve a folder over HTTP: `zx serve ./dist -p 3000` |
 | `zx clip`, `zx paste` | The clipboard as a pipe, the same on every OS: `zx paste \| zx json \| zx clip` |
 | `zx upgrade` | Update zx to the latest release, verified against its checksums (`--snooze` quiets the new-version notice for a week, `--days N` to change that) |
 | `zx global` | Make your aliases and commands runnable without the `zx` prefix |
-| `zx ai` | Choose which AI writes commands for you |
+| `zx ai` | Choose which AI writes commands for you. `zx ai lock` switches AI off for good on a machine; see [AI safety](#ai-safety) |
 | `zx config` | Show, create (`init`) or edit your config |
 | `zx completion` | Shell completion for bash, zsh, fish and PowerShell |
 
@@ -156,7 +157,7 @@ It worked. Save it as zx fix-jpegs for next time? [y/N/never]
 - **You choose the AI.** `zx ai` shows what is installed (Claude Code, Ollama, an Anthropic API key, or your own command) and remembers your pick for the machine, or with `--local` for one project. The first AI command asks if you have not picked yet. `zx ai test` checks that it answers.
 - **Questions get answers.** Ask how something works, `zx "how do I make an alias"`, and zx prints the answer instead of writing a script. Nothing is saved or run.
 - **zx always shows the script first.** `zx new` saves and never runs. A sentence runs only after you answer yes, every time. `never` turns off the offer to save, not the question about running.
-- **What is sent:** your request, the names of the files in the current folder, and your command names. File contents are not sent, and zx stores no keys.
+- **What is sent:** your request, the names of the files in the current folder, and your command names. File contents are not sent, and zx stores no keys. Terraform files are never sent, and AI may not write Terraform commands; see [AI safety](#ai-safety).
 - **It is still a script someone else wrote.** Read it before you run it, the same as you would a script from the internet.
 
 ### Script files
@@ -322,11 +323,62 @@ A check is either a **tool** (with an optional minimum version) or a **named com
 
 A stack is a ready-made set of checks. `laravel` checks PHP at the version `composer.json` asks for, Composer, that `vendor/` is installed and that `.env` exists, and Node too when there is a `package.json`. `dotnet` reads the SDK version from `global.json` or the project files, `go` from `go.mod`, and so on. Fixes for a subfolder run in that subfolder.
 
-`zx doctor --discover` finds the stacks in the current folder and its immediate subfolders without any AI, then shows what it found and checks it. When you are at a terminal and an AI is set up (`zx ai`), it can also ask that AI what else the project needs, such as redis or a database client. Before anything is sent, zx lists exactly which files it would send and asks. `.env` is never read, `.env.example` is sent as variable names only, secret-looking lines are redacted, and the total is capped at about 20 KB. `--no-ai` skips the question.
+`zx doctor --discover` finds the stacks in the current folder and its immediate subfolders without any AI, then shows what it found and checks it. When you are at a terminal and an AI is set up (`zx ai`), it can also ask that AI what else the project needs, such as redis or a database client. Before anything is sent, zx lists exactly which files it would send, and which Terraform files it will not send, and asks. `.env` is never read, `.env.example` is sent as variable names only, secret-looking lines are redacted, and the total is capped at about 20 KB. `--no-ai` skips the question.
 
 Afterwards zx offers to save the result so a plain `zx doctor` checks it every time. It writes only its own files, `.zx/settings.json` (`doctor.stacks`) and `.zx/doctor.json`, and never touches your `.zx.json`. Commit them to share the setup with your team.
 
 A project's `.zx.json` is written by whoever wrote the repo, so zx is careful with it. Its custom `run` checks are shown as `skipped` until you approve them with `--trust`, and they need approving again whenever they change. Install commands never run without `--fix`, and `--fix` always prints them first.
+
+## Terraform
+
+`zx doctor terraform` checks that your machine and folder are ready for Terraform or OpenTofu. `zx tfplan` summarises a plan you made yourself. That is all zx does with Terraform.
+
+> **NOTE:** Terraform support in zx is doctor-only. `zx doctor` checks that your machine and folder are ready, and `zx tfplan` summarises a plan you made yourself. zx never runs `plan`, `apply` or `destroy`, and AI features cannot be used with Terraform: AI may not write or run Terraform commands, and Terraform files, variables, state and plans are never sent to an AI.
+
+```console
+$ zx doctor terraform
+Stack: terraform
+ok       terraform            1.7.5   /usr/local/bin/terraform
+missing  .terraform           not found
+missing  .terraform.lock.hcl  not found
+missing  AWS credentials      not found
+
+3 of 4 checks need attention
+
+Fixes  run them all with: zx doctor --fix
+  terraform init -input=false
+```
+
+The stack is found by any `*.tf` file in the folder, or in an immediate subfolder such as `infra/` (`zx doctor --discover`, or `zx doctor terraform@infra`). It checks:
+
+- **The tool.** `terraform` or `tofu` (OpenTofu), and which one is reported. A folder with a `.opentofu-version` file, or one that tofu initialised, gets `tofu`. Otherwise `terraform`, or `tofu` when that is the only one installed.
+- **The version.** From `.terraform-version` or `.opentofu-version`, otherwise from `required_version` in the `terraform { }` block. These forms are checked: `">= 1.6"`, `"~> 1.7.0"`, `"1.8.5"` and `">= 1.5, < 2.0"`. A constraint that is too complex to evaluate is not a failure: zx shows the installed version and `wants <constraint>`.
+- **`.terraform` and `.terraform.lock.hcl`.** Present means the folder was initialised.
+- **Cloud credentials,** only when your `.tf` files declare an S3, Azure or GCS backend or an `aws`, `azurerm` or `google` provider. A check named `AWS credentials` (or `Azure credentials`, `Google Cloud credentials`) says `found` or `not found`. It only asks whether the usual environment variables or profile files exist. It never reads or prints their values.
+
+The one fix zx offers for this stack is `<tool> init -input=false`, run in that folder, shown first and run only with `zx doctor --fix`. zx never offers `plan`, `apply`, `destroy`, `import`, `state` or `workspace`. The tool itself is installed with the usual package manager (Homebrew, winget); on Linux zx shows the install guide, because there is no apt package.
+
+`zx tfplan` reads the JSON that `terraform show -json` prints, from a pipe or a file, and never runs terraform itself:
+
+```console
+$ terraform plan -out plan.out
+$ terraform show -json plan.out | zx tfplan
+Plan: 1 create, 0 update, 1 replace, 1 delete, 3 no-op
+
+DESTROYS
+  - delete   module.db.aws_db_instance.old
+  - replace  aws_instance.web  (destroyed, then created again)
+
+CREATES
+  + create   aws_instance.api
+
+2 to destroy or replace. Read the DESTROYS list before you apply.
+
+$ zx tfplan plan.json --strict      # exit 1 if anything is deleted or replaced
+$ zx tfplan plan.json --json        # the summary as JSON
+```
+
+Empty, unreadable or non-plan input prints what to do and exits 2.
 
 ## zx git
 
@@ -343,7 +395,7 @@ zx git merge --delete    # merge this branch into main, push, delete the branch
 zx git undo              # take back the last commit, keep your changes staged
 ```
 
-**Messages.** One changed file is `Update README.md` with `+200 -55` in the body. A few files are listed by name, and a pile of files in one folder becomes `Update 12 files in site/`. When the change is too mixed for a pattern to say anything useful, zx asks your AI (`zx ai`) and sends it the file list and a trimmed diff with secret-looking values hidden. If no AI is set up or it fails, you get the plain pattern message and the commit still happens. Set `git.message` to `pattern` to never use AI, or `ai` to always use it.
+**Messages.** One changed file is `Update README.md` with `+200 -55` in the body. A few files are listed by name, and a pile of files in one folder becomes `Update 12 files in site/`. When the change is too mixed for a pattern to say anything useful, zx asks your AI (`zx ai`) and sends it the file list and a trimmed diff with secret-looking values hidden. Terraform files (`*.tf`, `*.tfvars`, state, plans) are left out of what is sent. If no AI is set up or it fails, you get the plain pattern message and the commit still happens. Set `git.message` to `pattern` to never use AI, or `ai` to always use it.
 
 **Safe by default.** `save` stops before committing anything that looks like a secret (`.env`, `*.pem`, `id_rsa`, ...) unless you pass `--force`. `undo` refuses a commit that is already pushed. `tag` and `merge` refuse a dirty tree, and `tag` runs your tests first and stops if they fail. Commands that touch the network or switch branches print the git command they run.
 
@@ -358,6 +410,63 @@ zx git undo              # take back the last commit, keep your changes staged
 ```
 
 **As git aliases.** `zx git alias` makes `git save`, `git ship`, `git sync` and `git undo` (for every repo; `--local` for one). Name your own with `zx git alias ac=save land=land`, list them with `--list`, remove with `--remove`. It will not take over a real git command like `git tag` without `--force`.
+
+## AI safety
+
+zx never uses an AI unless you set one up, and a machine can be locked so that no AI feature runs at all, which suits production boxes.
+
+### The AI lock
+
+AI is locked when any one of these is true. They are checked in this order, and the message names which one locked it:
+
+| Order | Where | How |
+| --- | --- | --- |
+| 1 | Environment | `ZX_AI_LOCK=1` (also `true`, `yes`, `on`) |
+| 2 | System config | `"ai": { "lock": true }` in `/etc/zx/zxcli.json` (macOS and Linux) or `%ProgramData%\zx\zxcli.json` (Windows) |
+| 3 | Your user config | `"ai": { "lock": true }` in your own `zxcli.json`, or `zx ai lock` |
+| 4 | The project | `"ai": { "lock": true }` in the nearest `.zx.json` |
+
+A lock is a one-way OR. A lower level can never unlock a higher one: a project cannot unlock your machine, you cannot unlock the system file, and `ZX_AI_LOCK=0` does not undo a lock in a file. A lock file that exists but cannot be read keeps AI locked.
+
+```console
+$ ZX_AI_LOCK=1 zx ai
+AI: locked (set by the ZX_AI_LOCK environment variable)
+$ ZX_AI_LOCK=1 zx new "list files"
+zx: AI is locked on this machine (set by the ZX_AI_LOCK environment variable). zx doctor and the other commands still work.
+```
+
+When locked, every AI feature (`zx new "..."`, `zx "<a sentence>"`, `zx ai test`, the AI step of `zx doctor --discover`, `zx git save --ai`) exits with that message and a non-zero status, and nothing is sent anywhere. `zx ai` shows `locked (set by ...)` and will not choose or test a provider. `zx doctor --discover` carries on as if you had passed `--no-ai`, with one line saying AI is locked. `zx git save` in its default mode writes the plain message instead. Every other command works as usual.
+
+`zx ai lock` and `zx ai unlock` set and clear your own lock. They write only zx's own settings file beside your user config (`settings.json`), never your hand-written config. `zx ai unlock` cannot override the environment variable, the system file, or a lock written in a config file: it says which one is still locking AI and exits 1. zx never writes the system file. An administrator creates it:
+
+```sh
+# macOS and Linux
+sudo mkdir -p /etc/zx
+echo '{ "ai": { "lock": true } }' | sudo tee /etc/zx/zxcli.json >/dev/null
+sudo chown -R root:root /etc/zx          # root:wheel on macOS
+sudo chmod 755 /etc/zx && sudo chmod 644 /etc/zx/zxcli.json
+```
+
+```powershell
+# Windows, in an elevated PowerShell
+New-Item -ItemType Directory -Force "$env:ProgramData\zx" | Out-Null
+'{ "ai": { "lock": true } }' | Set-Content "$env:ProgramData\zx\zxcli.json"
+icacls "$env:ProgramData\zx" /inheritance:r /grant:r "Administrators:(OI)(CI)F" "SYSTEM:(OI)(CI)F" "Users:(OI)(CI)RX"
+```
+
+The file should be owned by root (or Administrators), readable by everyone so zx can see it, and writable by no one else. Only the system file holds up against the people who use the machine: a user can unset an environment variable or edit their own config. The lock stops zx. It does not stop other programs on the machine.
+
+### No AI set up, no AI used
+
+zx never falls back to an AI it was not told to use, and never guesses a provider. If no AI is chosen and either there is no terminal or nothing usable is installed, every AI feature exits non-zero with `No AI is set up. Run zx ai to choose one.` and does not prompt. zx asks you to pick one only when you are at a terminal and at least one AI is really available. `zx ai test` reports OK only after the AI has answered.
+
+### Terraform and AI
+
+AI may not write or run Terraform. Anything an AI writes for `zx new` or `zx "<a sentence>"` is scanned before it is shown, saved or run. If it invokes `terraform`, `tofu`, `terragrunt` or a wrapper such as `tfenv exec` or `docker run hashicorp/terraform` (across pipes, `&&`, `;`, subshells, quotes, escapes, absolute paths and line continuations), zx refuses, prints the message below, and exits 1:
+
+> zx does not let AI write or run Terraform commands. Terraform support in zx is doctor-only: zx doctor checks your setup and zx tfplan summarises a plan you made yourself.
+
+A request that mentions Terraform is refused the same way before the AI is asked. Terraform material (`*.tf`, `*.tf.json`, `*.tfvars`, `*.tfstate`, `.terraform/`, `.terraform.lock.hcl`, `terragrunt.hcl`, plan files) is never part of anything sent to an AI: it is left out of file lists, `zx doctor --discover` shows it as `not sent`, and `zx git` leaves it out of the diff. The scan is a guard, not a proof: it cannot see a command name that a script builds while it runs.
 
 ## Shell completion
 
